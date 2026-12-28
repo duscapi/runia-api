@@ -28,7 +28,7 @@ Desde ese momento, las licencias de ese producto usan claves cortas (`CAJA-XXXX-
 
 | Ruta | Además | Asunto que se firma |
 |---|---|---|
-| `trial` | `name`, `email`?, `business`?, `label`? | SHA-256 de `email\nbusiness\nname` |
+| `trial` | `name`, `email`?, `business`?, `label`?, `used_seconds`? (lo que ya usó sin Internet; se descuenta) | SHA-256 de `email\nbusiness\nname` |
 | `activate` | `key`, `email`?, `business`?, `label`? | SHA-256 de `email\nbusiness\nkey` |
 | `check` | `installation_id` | `installation_id` |
 

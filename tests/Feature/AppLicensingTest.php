@@ -120,6 +120,30 @@ class AppLicensingTest extends TestCase
         $now = DB::table('licensing.installations')->where('hardware_digest', hash('sha256', 'a'))->where('status', 'active')->first();
         $this->assertNotNull($now);
     }
+    public function test_days_used_without_internet_are_discounted(): void
+    {
+        $left = fn (string $phone, int $used) => $this->claims($this->ask($this->phone($phone), 'trial', ['name' => $phone, 'business' => (string) Str::uuid(), 'used_seconds' => $used]))['license_expires_at'] - time();
+        $this->assertEqualsWithDelta(11 * 86400, $left('uno', 4 * 86400), 5);
+        $this->assertEqualsWithDelta(60, $left('dos', 40 * 86400), 5);
+        $this->ask($this->phone('tres'), 'trial', ['name' => 'tres', 'used_seconds' => -5])->assertStatus(422);
+    }
+    public function test_on_demand_mode_needs_no_scheduler(): void
+    {
+        \Illuminate\Support\Facades\Cache::flush();
+        $this->getJson('/api/v1/health')->assertStatus(503);
+        config(['runia.on_demand' => true]);
+        $this->getJson('/api/v1/health')->assertOk();
+        $synced = fn () => DB::table('security.notification_preferences')->where('id', 1)->value('synced_at');
+        $before = $synced();
+        $this->ask($this->phone('uno'), 'trial', ['name' => 'Rosa']);
+        $this->assertNotSame($before, $first = $synced());
+        $this->assertSame(1, DB::table('security.notifications')->where('type', 'installation_activated')->count());
+        $this->getJson('/api/v1/app/plans?product=cajazo')->assertOk();
+        $this->assertSame($first, $synced()); // At most once a minute.
+        config(['runia.on_demand' => false]); \Illuminate\Support\Facades\Cache::flush();
+        $this->getJson('/api/v1/app/plans?product=cajazo')->assertOk();
+        $this->assertSame($first, $synced());
+    }
     public function test_plans_come_from_the_panel(): void
     {
         $ask = fn (string $product = 'cajazo') => $this->getJson('/api/v1/app/plans?product='.$product);

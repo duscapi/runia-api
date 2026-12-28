@@ -77,9 +77,11 @@ final class AppLicenses
             ->where(function ($q) use ($marks) { foreach ($marks as $kind => $hash) $q->orWhere(fn ($w) => $w->where('kind', $kind)->where('hash', $hash)); })
             ->get()->keyBy('kind');
         if ($known->isEmpty()) {
+            // The trial may have begun on the phone without Internet: those days count. It can only shorten it.
+            $ends = now()->addSeconds(max(60, $app->trial_days * 86400 - (int) ($d['used_seconds'] ?? 0)));
             $customer = (string) Str::uuid();
             DB::table('core.customers')->insert(['id' => $customer, 'name' => $d['name'], 'email' => $d['email'] ?? null]);
-            $issued = $this->issuer->issue(['customer_id' => $customer, 'plan_version_id' => $app->trial_version_id, 'expires_at' => now()->addDays($app->trial_days)->toIso8601String()], null);
+            $issued = $this->issuer->issue(['customer_id' => $customer, 'plan_version_id' => $app->trial_version_id, 'expires_at' => $ends->toIso8601String()], null);
             $license = $this->license($issued['license']->id);
             Audit::record('trial.started', $license->id, ['product' => $app->code]);
         } else {

@@ -87,6 +87,53 @@ Las versiones publicadas son inmutables a nivel de base de datos. Publicar una n
 
 No exponer `artisan serve` a Internet. Usa Nginx/PHP-FPM con raíz en `public/`, HTTPS, `APP_ENV=production`, `APP_DEBUG=false`, `SESSION_SECURE_COOKIE=true`, `RUNIA_DOCS_ENABLED=false`  y un APP_URL HTTPS. Restringe `/api/v1/admin/*` y `/sanctum/csrf-cookie` a tu VPN/IP en el proxy; sirve la SPA en el mismo origen, preserva Host, y configura correctamente los proxies de confianza; `/docs*` queda deshabilitado fuera de APP_ENV=local; deja `/api/v1/licensing/*` accesible a productos con su propia autenticación. En el despliegue inicial usa `php artisan migrate --force` y luego `php artisan config:cache`. Configura tareas de copia de seguridad y revisa límites de peticiones, proxies, permisos y logs. Activa MFA con `php artisan runia:mfa`. No exponer PostgreSQL directamente a Internet.
 
+### Railway
+
+Solo se sube esta carpeta (`runia-api`). Los SDK van dentro de cada app. Pasos completos: [docs/RAILWAY.md](docs/RAILWAY.md).
+
+Variables del servicio `runia-api` (Variables > Raw Editor). `bash deploy/railway/preparar.sh variables` crea este mismo texto ya con tus dos claves:
+
+```dotenv
+# Aplicación
+APP_NAME="Runia Control"
+APP_ENV=production
+APP_DEBUG=false
+APP_KEY=                  # secreta: la de tu .env
+APP_URL=https://${{RAILWAY_PUBLIC_DOMAIN}}
+APP_LOCALE=es
+APP_FALLBACK_LOCALE=es
+
+# Registro
+LOG_CHANNEL=stderr
+LOG_LEVEL=info
+
+# Base de datos: Railway llena estos valores
+DB_CONNECTION=pgsql
+DB_HOST=${{Postgres.PGHOST}}
+DB_PORT=${{Postgres.PGPORT}}
+DB_DATABASE=${{Postgres.PGDATABASE}}
+DB_USERNAME=${{Postgres.PGUSER}}
+DB_PASSWORD=${{Postgres.PGPASSWORD}}
+
+# Sesiones, caché y archivos
+CACHE_STORE=database
+SESSION_DRIVER=database
+SESSION_LIFETIME=30
+SESSION_ENCRYPT=true
+SESSION_SECURE_COOKIE=true
+SESSION_SAME_SITE=lax
+QUEUE_CONNECTION=database
+FILESYSTEM_DISK=local
+
+# Runia
+RUNIA_LEASE_SECONDS=300
+RUNIA_DOCS_ENABLED=false
+RUNIA_TRUST_PROXY=true
+RUNIA_SIGNING_KEY=        # secreta: contenido de runia-signing.key
+```
+
+No pongas `RUNIA_ADMIN_CIDRS`: vacío deja el panel cerrado desde Internet. `PORT` la pone Railway. Si `APP_KEY` se vio en un chat o en Git, cámbiala antes con `bash deploy/railway/preparar.sh clave`: vuelve a cifrar tus datos con la nueva.
+
 ## 6. Pruebas
 
 La base `runia_control_test` se vacía en cada ejecución. Las pruebas de integración necesitan una base aislada llamada `runia_control_test` con el mismo usuario. Créala una vez:

@@ -23,3 +23,11 @@
 *.dump
 *.key
 *.key.*
+
+.env
+
+.env.nube
+
+railway-variables.txt
+
+.env.antes-*

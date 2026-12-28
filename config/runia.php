@@ -9,6 +9,8 @@ return [
     'lease_seconds' => max(120, min(900, (int) env('RUNIA_LEASE_SECONDS', 300))),
     'owner_session_seconds' => 28800,
     'admin_cidrs' => $list('RUNIA_ADMIN_CIDRS'),
+    // No scheduler: periodic work runs with real requests so an idle host can sleep.
+    'on_demand' => (bool) env('RUNIA_ON_DEMAND', false),
     'docs_enabled' => (bool) env('RUNIA_DOCS_ENABLED', false),
     'backup_dir' => env('RUNIA_BACKUP_DIR', ''),
     'backup_recipients' => env('RUNIA_BACKUP_RECIPIENTS', ''),

@@ -25,7 +25,7 @@ class AppLicensingController extends Controller
 
     public function trial(Request $request): JsonResponse
     {
-        $d = $this->data($request, $this->identity() + ['name' => 'required|string|max:150']);
+        $d = $this->data($request, $this->identity() + ['name' => 'required|string|max:150', 'used_seconds' => 'nullable|integer|min:0']);
         AppLicenses::prove(self::PATH.'trial', $d, hash('sha256', implode("\n", [$d['email'] ?? '', $d['business'] ?? '', $d['name']])));
         return $this->reply(DB::transaction(fn () => $this->licenses->trial($d)));
     }

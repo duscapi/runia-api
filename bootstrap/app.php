@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\AdminNetwork;
 use App\Http\Middleware\AppCors;
+use App\Http\Middleware\Housekeeping;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
@@ -22,7 +23,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prepend(AppCors::class);
         // Behind Railway every request comes from its proxy: without this all phones would share one rate limit.
         if (filter_var(env('RUNIA_TRUST_PROXY', false), FILTER_VALIDATE_BOOLEAN)) $middleware->trustProxies(at: '*', headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO);
-        $middleware->append([SecurityHeaders::class, AdminNetwork::class]);
+        $middleware->append([SecurityHeaders::class, AdminNetwork::class, Housekeeping::class]);
         // API only: there is no login page to redirect to.
         $middleware->redirectGuestsTo(fn () => null);
     })

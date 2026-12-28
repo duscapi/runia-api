@@ -17,7 +17,7 @@ final class HealthController extends Controller
         try {
             DB::selectOne('select 1');
             $signer->publicKey();
-            $ok = time() - (int) Cache::get(self::HEARTBEAT, 0) <= 180;
+            $ok = config('runia.on_demand') || time() - (int) Cache::get(self::HEARTBEAT, 0) <= 180;
         } catch (\Throwable) {
             $ok = false;
         }

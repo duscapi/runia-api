@@ -69,7 +69,10 @@ class AppLicensingTest extends TestCase
         $this->assertSame([$first['sub'], $first['license_expires_at']], [$again['sub'], $again['license_expires_at']]);
         // Another phone with the restored business, and another with the same email.
         $this->assertSame($first['sub'], $this->claims($this->ask($this->phone('samsung-2'), 'trial', ['name' => 'X', 'business' => $rosa['business']]))['sub']);
-        $this->ask($this->phone('samsung-3'), 'trial', ['name' => 'X', 'email' => 'ROSA@example.test'])->assertStatus(409)->assertJsonPath('code', 'seats');
+        // The trial moves to a third phone with the same end; the oldest one gives up its place.
+        $third = $this->claims($this->ask($this->phone('samsung-3'), 'trial', ['name' => 'X', 'email' => 'ROSA@example.test']));
+        $this->assertSame([$first['sub'], $first['license_expires_at']], [$third['sub'], $third['license_expires_at']]);
+        $this->assertSame(2, DB::table('licensing.installations')->where('status', 'active')->count());
         $this->assertSame(1, DB::table('licensing.licenses')->count());
         // Somebody new does get a trial.
         $this->assertNotSame($first['sub'], $this->claims($this->ask($this->phone('motorola'), 'trial', ['name' => 'Luis', 'email' => 'luis@example.test']))['sub']);

@@ -141,7 +141,11 @@ final class AppLicenses
             // Reinstalled on the same phone, or moved from the trial: the old installation gives up its place.
             DB::table('licensing.installations')->where('status', 'active')->where(fn ($q) => $q->where('hardware_digest', $d['device'])->orWhere('client_id', $client))
                 ->whereIn('license_id', DB::table('licensing.license_summary')->select('id')->where('product_id', $app->product_id))->update(['status' => 'revoked']);
-            if ((clone $active)->count() >= $license->max_installations) throw new AppRejected('seats', $license->max_installations === 1
+            // A trial follows the person to the new phone and keeps its end date; a paid licence never moves by itself.
+            $over = (clone $active)->count() - $license->max_installations + 1;
+            if ($over > 0 && $license->billing_cycle === 'trial') DB::table('licensing.installations')
+                ->whereIn('id', (clone $active)->orderBy('last_seen_at')->orderBy('created_at')->limit($over)->pluck('id'))->update(['status' => 'revoked']);
+            elseif ($over > 0) throw new AppRejected('seats', $license->max_installations === 1
                 ? 'Esta licencia ya se usa en otro equipo.' : "Esta licencia ya se usa en {$license->max_installations} equipos.", 409);
             $id = (string) Str::uuid();
             DB::table('licensing.installations')->insert(['id' => $id, 'license_id' => $license->id, 'client_id' => $client, 'label' => $d['label'] ?? null,

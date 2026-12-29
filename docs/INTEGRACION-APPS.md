@@ -49,3 +49,13 @@ POST
 ```
 
 La respuesta es `{"lease": "<JWT EdDSA>"}` con `purpose=app`, `status` (`active`, `expired`, `suspended`), `trial`, `license_expires_at` y `exp`, que es el límite sin conexión. Los rechazos llevan `code` y `message`: `clock` (con `server_time`), `signature`, `product`, `key`, `expired`, `suspended`, `seats`, `needs_key`, `installation`.
+
+## Descargas públicas
+
+`GET /api/v1/app/releases?product=cajazo` devuelve la última versión de cada plataforma y el historial. `GET /api/v1/app/download?product=cajazo&platform=android` (o `windows`) entrega el archivo. Ninguna se firma.
+
+Solo salen los productos escritos en `RUNIA_PUBLIC_DOWNLOADS` (códigos separados por comas) y solo archivos instalables: un APK, o un ZIP con el `.exe`. Un ZIP con código nunca se ofrece. Retirar un paquete en el panel lo quita de la descarga.
+
+Para publicar: en el panel crea la versión, escribe las novedades en las notas y sube el archivo. Android usa el número tal cual (`1.45.2`); Windows lleva el final `-windows` (`1.45.2-windows`), porque el panel no repite números.
+
+En Railway hace falta un volumen en `/app/storage/app/runia-artifacts`; sin él los archivos se pierden en cada despliegue y dejan de ofrecerse.

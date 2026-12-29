@@ -12,6 +12,8 @@ return [
     // No scheduler: periodic work runs with real requests so an idle host can sleep.
     'on_demand' => (bool) env('RUNIA_ON_DEMAND', false),
     'docs_enabled' => (bool) env('RUNIA_DOCS_ENABLED', false),
+    // Products whose uploaded apps anyone can download, by code: "cajazo". Empty: none.
+    'public_downloads' => $list('RUNIA_PUBLIC_DOWNLOADS'),
     'backup_dir' => env('RUNIA_BACKUP_DIR', ''),
     'backup_recipients' => env('RUNIA_BACKUP_RECIPIENTS', ''),
 ];

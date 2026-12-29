@@ -7,6 +7,12 @@
 	frankenphp {
 		num_threads {$RUNIA_THREADS:3}
 		max_threads {$RUNIA_MAX_THREADS:6}
+		# Paquetes de la app que se suben desde el panel: hasta 100 MB.
+		php_ini {
+			upload_max_filesize 100M
+			post_max_size 110M
+			max_execution_time 300
+		}
 	}
 }
 

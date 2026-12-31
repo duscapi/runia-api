@@ -40,6 +40,8 @@ use Illuminate\Support\Facades\Route;
         Route::post('licenses/{id}/cloud-ticket',[CloudProvisioningController::class,'issue'])->middleware('throttle:runia-key');
         Route::post('licenses/{id}/cloud-ticket/revoke',[CloudProvisioningController::class,'revoke'])->middleware('throttle:runia-key');
         Route::post('licenses/{id}/reveal-key',[AdminController::class,'revealKey'])->middleware('throttle:runia-key');
+        Route::get('products/{id}/connection',[\App\Http\Controllers\ProductConnectionController::class,'show'])->whereUuid('id');
+        Route::post('products/{id}/app',[\App\Http\Controllers\ProductConnectionController::class,'app'])->whereUuid('id');
         Route::get('dashboard',[AdminController::class,'dashboard']);
         Route::post('plans/{plan}/versions',[AdminController::class,'publishPlan']);
         Route::post('licenses',[AdminController::class,'issue']);

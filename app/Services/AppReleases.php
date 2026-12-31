@@ -4,7 +4,7 @@ use Illuminate\Support\Facades\{Cache, DB};
 use ZipArchive;
 /**
  * Versions anyone may download, taken from the packages uploaded in the panel (Distribution).
- * Two locks keep private software private: the product must be listed in RUNIA_PUBLIC_DOWNLOADS
+ * Two locks keep private software private: the owner must open the product's downloads (panel or RUNIA_PUBLIC_DOWNLOADS)
  * and the file must be an installable app. A source ZIP is never offered.
  */
 final class AppReleases
@@ -14,7 +14,7 @@ final class AppReleases
     /** Newest first. */
     public function all(string $product, int $limit = 30): array
     {
-        if (!in_array($product, config('runia.public_downloads', []), true)) return [];
+        if (!in_array($product, config('runia.public_downloads', []), true) && !DB::table('catalog.products')->where('code', $product)->value('public_downloads')) return [];
         $rows = DB::table('distribution.artifacts as a')->join('distribution.releases as r', 'r.id', '=', 'a.release_id')->join('catalog.products as p', 'p.id', '=', 'r.product_id')
             ->where('p.code', $product)->where('p.status', 'active')->whereNull('a.withdrawn_at')->orderByDesc('a.created_at')->orderBy('r.id')->limit($limit)
             ->get(['r.id', 'r.version', 'r.notes', 'a.sha256', 'a.size_bytes', 'a.created_at', 'p.name']);

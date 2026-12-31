@@ -16,9 +16,9 @@ class AdminController extends Controller
 {
     public const RESOURCES = [
         'customers'=>['table'=>'core.customers','create'=>['name'=>'required|string|max:150','email'=>'nullable|email|max:254','tax_id'=>'nullable|string|max:30','status'=>'sometimes|in:active,suspended'],'update'=>['name'=>'sometimes|required|string|max:150','email'=>'sometimes|nullable|email|max:254','tax_id'=>'sometimes|nullable|string|max:30','status'=>'sometimes|in:active,suspended'],'select'=>['id','name','email','tax_id','status','created_at','updated_at']],
-        'products'=>['table'=>'catalog.products','create'=>['code'=>'required|regex:/^[a-z][a-z0-9_-]*$/|max:60','name'=>'required|string|max:150','description'=>'nullable|string|max:10000','status'=>'sometimes|in:active,archived'],'update'=>['name'=>'sometimes|required|string|max:150','description'=>'sometimes|nullable|string|max:10000','status'=>'sometimes|in:active,archived'],'select'=>['id','code','name','description','status','created_at','updated_at']],
+        'products'=>['table'=>'catalog.products','create'=>['code'=>'required|regex:/^[a-z][a-z0-9_-]*$/|max:60','name'=>'required|string|max:150','description'=>'nullable|string|max:10000','activation_help'=>'nullable|string|max:600','public_downloads'=>'sometimes|boolean','status'=>'sometimes|in:active,archived'],'update'=>['name'=>'sometimes|required|string|max:150','description'=>'sometimes|nullable|string|max:10000','activation_help'=>'sometimes|nullable|string|max:600','public_downloads'=>'sometimes|boolean','status'=>'sometimes|in:active,archived'],'select'=>['id','code','name','description','activation_help','public_downloads','status','created_at','updated_at']],
         'features'=>['table'=>'catalog.features','create'=>['product_id'=>'required|uuid','code'=>'required|regex:/^[a-z][a-z0-9_]*$/|max:60','name'=>'required|string|max:150','kind'=>'required|in:boolean,limit'],'update'=>[],'select'=>['id','product_id','code','name','kind','created_at']],
-        'plans'=>['table'=>'catalog.plans','create'=>['product_id'=>'required|uuid','code'=>'required|regex:/^[a-z][a-z0-9_-]*$/|max:60','name'=>'required|string|max:150','deployment'=>'required|in:local,cloud','status'=>'sometimes|in:active,archived'],'update'=>['name'=>'sometimes|required|string|max:150','status'=>'sometimes|in:active,archived'],'select'=>['id','product_id','code','name','deployment','status','created_at','updated_at']],
+        'plans'=>['table'=>'catalog.plans','create'=>['product_id'=>'required|uuid','code'=>'required|regex:/^[a-z][a-z0-9_-]*$/|max:60','name'=>'required|string|max:150','deployment'=>'required|in:local,cloud','status'=>'sometimes|in:active,archived','self_service'=>'sometimes|boolean'],'update'=>['name'=>'sometimes|required|string|max:150','status'=>'sometimes|in:active,archived','self_service'=>'sometimes|boolean'],'select'=>['id','product_id','code','name','deployment','self_service','status','created_at','updated_at']],
         'plan-versions'=>['table'=>'catalog.plan_versions','create'=>[],'update'=>[],'select'=>['id','plan_id','version','price_minor','currency','billing_cycle','max_installations','entitlements','created_at','max_devices','max_sessions','max_sessions_per_user']],
         'licenses'=>['table'=>'licensing.license_summary','create'=>[],'update'=>[],'select'=>['id','customer_id','plan_version_id','key_hint','status','starts_at','expires_at','created_at','updated_at','product_id','deployment','plan_code','version','billing_cycle','price_minor','currency','max_installations','entitlements','product_code','product_status','customer_status','active_installations','max_devices','max_sessions','max_sessions_per_user']],
         'installations'=>['table'=>'licensing.installations','create'=>[],'update'=>[],'select'=>['id','license_id','client_id','label','status','last_seen_at','created_at','hardware_digest','distribution_id']],
@@ -83,6 +83,7 @@ class AdminController extends Controller
                 $query->whereIn('license_id',$ids);
             }
         }
+        if ($resource==='customers' && ($request->validate(['unlicensed'=>'sometimes|in:1'])['unlicensed']??null)) $query->whereNotIn('id',DB::table('licensing.licenses')->select('customer_id'));
         if ($resource==='plan-versions') {
             $scope=$request->validate(['product_id'=>'sometimes|uuid']);
             if (isset($scope['product_id'])) $query->whereIn('plan_id',DB::table('catalog.plans')->select('id')->where('product_id',$scope['product_id']));
@@ -102,7 +103,7 @@ class AdminController extends Controller
             }
             if ($resource === 'licenses') {
                 $group->orWhereIn('customer_id', DB::table('core.customers')->select('id')->where(function ($c) use ($pattern) {
-                    $c->whereRaw("name ILIKE ? ESCAPE '!'", [$pattern])->orWhereRaw("email ILIKE ? ESCAPE '!'", [$pattern]);
+                    $c->whereRaw("name ILIKE ? ESCAPE '!'", [$pattern])->orWhereRaw("email ILIKE ? ESCAPE '!'", [$pattern])->orWhereRaw("tax_id ILIKE ? ESCAPE '!'", [$pattern]);
                 }));
             }
             if (in_array($resource, ['installations','payments','subscriptions','renewals'], true)) {
@@ -140,6 +141,7 @@ class AdminController extends Controller
                 abort_unless($license && $license->currency===$data['currency'],422,'La moneda debe coincidir con la licencia.');
                 abort_if(DB::table('billing.payments')->where('license_id',$data['license_id'])->whereRaw('btrim(reference) = ?',[$data['reference']])->exists(),409,'Referencia de cobro ya registrada.');
             }
+            if ($resource==='plans') $this->selfService($id,(object)[...$data]);
             DB::table($spec['table'])->insert(['id'=>$id,...$data]);
             Audit::record($resource.'.created',$id,[], $request->user()->id);
             return response()->json($this->clean($this->query($spec)->where('id',$id)->first()),201);
@@ -150,10 +152,22 @@ class AdminController extends Controller
         abort_unless(Str::isUuid($id),404); $spec=$this->spec($resource); abort_if(!$spec['update'],405);
         $data=$request->validate($spec['update']);
         return DB::transaction(function () use ($data,$id,$resource,$spec,$request) {
-            abort_unless(DB::table($spec['table'])->where('id',$id)->lockForUpdate()->first(),404);
+            $row=DB::table($spec['table'])->where('id',$id)->lockForUpdate()->first(); abort_unless($row,404);
+            if ($resource==='plans') $this->selfService($id,(object)[...(array)$row,...$data]);
             if ($data) { DB::table($spec['table'])->where('id',$id)->update([...$data,'updated_at'=>now()]); Audit::record($resource.'.updated',$id,['fields'=>array_keys($data)],$request->user()->id); }
             return response()->json($this->clean($this->query($spec)->where('id',$id)->first()));
         });
+    }
+    /** One free plan per product; its price must stay at zero because customers take it without the owner. */
+    private function selfService(string $id,object $plan): void
+    {
+        if (!($plan->self_service??false) || ($plan->status??'active')!=='active') return;
+        abort_if(DB::table('catalog.app_settings')->where('product_id',$plan->product_id)->exists(),409,'Las apps ya empiezan solas con su prueba gratis; no necesitan este plan.');
+        abort_unless($plan->deployment==='local',422,'La cuenta gratis solo existe para programas instalados en el equipo del cliente.');
+        DB::table('catalog.products')->where('id',$plan->product_id)->lockForUpdate()->first();
+        abort_if(DB::table('catalog.plans')->where('product_id',$plan->product_id)->where('self_service',true)->where('status','active')->where('id','<>',$id)->exists(),409,'Este producto ya tiene un plan gratis. Edita ese plan.');
+        $v=DB::table('catalog.plan_versions')->where('plan_id',$id)->orderByDesc('version')->first();
+        abort_if($v && ($v->billing_cycle!=='once' || (int)$v->price_minor!==0),409,'Un plan con precio no puede ser la cuenta gratis.');
     }
     public function publishPlan(Request $request,string $plan)
     {
@@ -161,6 +175,7 @@ class AdminController extends Controller
         $data=$request->validate(['price_minor'=>'required|integer|min:0|max:999999999999','currency'=>'required|regex:/^[A-Z]{3}$/','billing_cycle'=>'required|in:once,monthly,yearly,trial','max_installations'=>'required|integer|min:1|max:10000','max_devices'=>'sometimes|integer|min:1|max:10000','max_sessions'=>'sometimes|integer|min:1|max:10000','max_sessions_per_user'=>'sometimes|integer|min:1|max:10000','entitlements'=>'present|array|max:200']);
         return DB::transaction(function () use ($data,$request,$plan) {
             $parent=DB::table('catalog.plans')->where('id',$plan)->lockForUpdate()->first(); abort_unless($parent,404); abort_unless($parent->status==='active',409,'Plan archivado.');
+            abort_if($parent->self_service && ($data['billing_cycle']!=='once' || (int)$data['price_minor']!==0),422,'La cuenta gratis no puede tener precio ni vencimiento.');
             $features=DB::table('catalog.features')->where('product_id',$parent->product_id)->pluck('kind','code');
             foreach ($data['entitlements'] as $key=>$value) {
                 $kind=$features[$key]??null;
@@ -171,6 +186,8 @@ class AdminController extends Controller
             $data=array_merge($data,$limits);
             $id=(string)Str::uuid(); $version=(int)DB::table('catalog.plan_versions')->where('plan_id',$plan)->max('version')+1;
             DB::table('catalog.plan_versions')->insert(['id'=>$id,'plan_id'=>$plan,'version'=>$version,...$data,'entitlements'=>json_encode((object)$data['entitlements'],JSON_THROW_ON_ERROR)]);
+            // The trial of an app always gives the latest conditions the owner published.
+            if ($data['billing_cycle']==='trial') DB::table('catalog.app_settings')->whereIn('trial_version_id',DB::table('catalog.plan_versions')->select('id')->where('plan_id',$plan))->update(['trial_version_id'=>$id,'updated_at'=>now()]);
             Audit::record('plan-version.published',$id,['plan_id'=>$plan,'version'=>$version],$request->user()->id);
             return response()->json($this->clean(DB::table('catalog.plan_versions')->where('id',$id)->first()),201);
         });
@@ -256,7 +273,7 @@ class AdminController extends Controller
             throw ValidationException::withMessages(['password'=>'Contraseña incorrecta.']);
         }
         return DB::transaction(function () use ($id,$request) {
-            $row=DB::table('licensing.licenses')->where('id',$id)->lockForUpdate()->first(); abort_unless($row,404); abort_if($row->status==='revoked',409);
+            $row=DB::table('licensing.licenses')->where('id',$id)->lockForUpdate()->first(); abort_unless($row,404); abort_if($row->status==='revoked',409,'Licencia revocada.');
             $key=\App\Services\ActivationKey::forVersion($row->plan_version_id);
             DB::table('licensing.licenses')->where('id',$id)->update(['key_hash'=>hash('sha256',$key),'key_hint'=>substr($key,-8),'activation_key_encrypted'=>Crypt::encryptString($key),'updated_at'=>now()]);
             \App\Services\CloudTickets::revokePending($id);

@@ -38,12 +38,12 @@ class WorkspaceController extends Controller
     }
     public function reports(Request $request) {
         $d=$request->validate(['months'=>'sometimes|integer|min:1|max:24']);
-        $months=(int)($d['months']??12); $end=CarbonImmutable::now('UTC')->startOfMonth()->addMonth(); $start=$end->subMonths($months);
+        $months=(int)($d['months']??12); $zone=config('runia.timezone'); $end=CarbonImmutable::now($zone)->startOfMonth()->addMonth(); $start=$end->subMonths($months);
         $payments=DB::table('billing.payments')->where('paid_at','>=',$start)->where('paid_at','<',$end);
         $sales=DB::table('billing.sales')->where('created_at','>=',$start)->where('created_at','<',$end);
-        return response()->json(['from'=>$start->toIso8601String(),'until'=>$end->toIso8601String(),
+        return response()->json(['from'=>$start->toIso8601String(),'until'=>$end->toIso8601String(),'first_month'=>$start->format('Y-m'),
             'paid'=>$this->totals(clone $payments,'amount_minor'),
-            'monthly'=>(clone $payments)->selectRaw("to_char(paid_at AT TIME ZONE 'UTC','YYYY-MM') as month, currency, sum(amount_minor) as total_minor")->groupBy('month','currency')->orderBy('month')->get(),
+            'monthly'=>(clone $payments)->selectRaw("to_char(paid_at AT TIME ZONE ?,'YYYY-MM') as month, currency, sum(amount_minor) as total_minor",[$zone])->groupBy('month','currency')->orderBy('month')->get(),
             'pending'=>$this->totals(DB::table('billing.sales')->where('status','pending'),'total_minor'),
             'discounts'=>$this->totals((clone $sales)->where('status','paid'),'discount_minor'),
             'sales_by_status'=>(clone $sales)->selectRaw('status, count(*) as count')->groupBy('status')->get(),

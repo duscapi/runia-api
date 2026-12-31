@@ -120,6 +120,9 @@ class RuniaControlTest extends TestCase
             $lease=$this->withToken($activation['installation_credential'])->postJson('/api/v1/licensing/validate',$proof)->assertOk()->json('lease');
             $this->postJson('/api/v1/licensing/validate',$proof)->assertConflict();
             $this->postJson('/api/v1/licensing/validate',$makeProof((string)Str::uuid()))->assertConflict();
+            // A restart also asks for the place once; it is a copy only when the first one is still alive.
+            $this->assertDatabaseMissing('security.audit_logs',['action'=>'installation.runtime_conflict','target_id'=>$license]);
+            $this->postJson('/api/v1/licensing/validate',$makeProof())->assertOk();
             $this->assertDatabaseHas('security.audit_logs',['action'=>'installation.runtime_conflict','target_id'=>$license]);
             $this->postJson('/api/v1/licensing/validate',$makeProof(null,str_repeat('b',64)))->assertConflict();
             $this->assertDatabaseHas('security.audit_logs',['action'=>'installation.hardware_mismatch','target_id'=>$license]);
@@ -276,7 +279,10 @@ class RuniaControlTest extends TestCase
             $token=$this->postJson($path,$body)->assertCreated()->json('activation_key');
             $this->assertDatabaseHas('licensing.cloud_tickets',['token_hash'=>hash('sha256',$token),'used_at'=>null]);
             $result=$activate($token)->assertCreated()->json();
-            $activate($token)->assertConflict();
+            // The same server may repeat it when the answer was lost; nobody else, and never a second installation.
+            $again=$activate($token)->assertCreated()->assertJsonPath('installation_id',$result['installation_id'])->json();
+            $this->assertNotSame($result['installation_credential'],$again['installation_credential']); $result=$again;
+            $activate($token,(string)Str::uuid())->assertForbidden();
             $this->assertDatabaseCount('licensing.installations',1);
             $this->assertNotNull(DB::table('licensing.cloud_tickets')->where('token_hash',hash('sha256',$token))->value('used_at'));
             $ts=time();$nonce=(string)Str::uuid();$installation=$result['installation_id'];

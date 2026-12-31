@@ -1,8 +1,10 @@
-# Apps de celular: protocolo app v1
+# Apps y programas de escritorio: protocolo app v1
 
-Para apps que trabajan días sin Internet. El protocolo de servidores (`INTEGRACION.md`) no cambia. SDK compatible: `runia` 1.0 para Dart.
+Para cualquier programa que trabaje días sin Internet o que no esté hecho en PHP. Clientes listos: `runia-sdk/clients` (JavaScript y Python). El protocolo de servidores (`INTEGRACION.md`) no cambia. SDK compatible: `runia` 1.0 para Dart.
 
 ## Registrar una app
+
+En el panel: **Productos → Agregar producto → App de celular o programa de escritorio**. Los datos y el código para copiar están en **Conectar tu programa**. Desde la terminal es equivalente:
 
 ```bash
 php artisan migrate
@@ -54,7 +56,7 @@ La respuesta es `{"lease": "<JWT EdDSA>"}` con `purpose=app`, `status` (`active`
 
 `GET /api/v1/app/releases?product=cajazo` devuelve la última versión de cada plataforma y el historial. `GET /api/v1/app/download?product=cajazo&platform=android` (o `windows`) entrega el archivo. Ninguna se firma.
 
-Solo salen los productos escritos en `RUNIA_PUBLIC_DOWNLOADS` (códigos separados por comas) y solo archivos instalables: un APK, o un ZIP con el `.exe`. Un ZIP con código nunca se ofrece. Retirar un paquete en el panel lo quita de la descarga.
+Solo salen los productos con «Descarga pública» marcada en el panel, o escritos en `RUNIA_PUBLIC_DOWNLOADS` (códigos separados por comas), y solo archivos instalables: un APK, o un ZIP con el `.exe`. Un ZIP con código nunca se ofrece. Retirar un paquete en el panel lo quita de la descarga.
 
 Para publicar: en el panel crea la versión, escribe las novedades en las notas y sube el archivo. Android usa el número tal cual (`1.45.2`); Windows lleva el final `-windows` (`1.45.2-windows`), porque el panel no repite números.
 

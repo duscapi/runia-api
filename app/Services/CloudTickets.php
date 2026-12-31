@@ -25,7 +25,7 @@ final class CloudTickets
     {
         $ticket=DB::table('licensing.cloud_tickets')->where('license_id',$license->id)->where('token_hash',hash('sha256',$token))->lockForUpdate()->first();
         abort_unless($ticket && !$ticket->revoked_at && hash_equals($ticket->license_key_hash,$license->key_hash) && now()->lt(\Carbon\CarbonImmutable::parse($ticket->expires_at)) && strtolower($ticket->client_id)===strtolower($clientId) && hash_equals($ticket->public_key,$publicKey),403,'Autorización Cloud inválida o vencida.');
-        abort_if($ticket->used_at,409,'Autorización Cloud ya utilizada.');
+        // A used code only serves to repeat the same activation; the caller checks that.
         return $ticket;
     }
     public static function consume(object $ticket): void

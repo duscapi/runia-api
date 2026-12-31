@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Runia Control",
-    "version": "2.2.0",
+    "version": "2.5.0",
     "description": "Administración privada y licenciamiento centralizado. El propietario usa una sesión HttpOnly con CSRF; los productos usan credenciales de instalación independientes. En Swagger las cookies se gestionan automáticamente."
   },
   "servers": [
@@ -543,6 +543,17 @@
               "format": "date-time"
             },
             "description": "Fin exclusivo"
+          },
+          {
+            "name": "unlicensed",
+            "in": "query",
+            "description": "1: solo clientes que nunca tuvieron una licencia",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
           }
         ]
       },
@@ -13145,6 +13156,255 @@
             }
           }
         ]
+      }
+    },
+    "/admin/products/{id}/connection": {
+      "get": {
+        "tags": [
+          "Productos"
+        ],
+        "summary": "Datos para conectar el programa",
+        "security": [
+          {
+            "OwnerSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operación correcta",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "customers": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "products": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "plans": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "active_licenses": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "active_installations": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "pending_sales": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "payments_by_currency": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "currency": {
+                            "type": "string"
+                          },
+                          "total_minor": {
+                            "oneOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9]+$"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No autenticado"
+          },
+          "403": {
+            "description": "No autorizado"
+          },
+          "404": {
+            "description": "No encontrado"
+          },
+          "409": {
+            "description": "Conflicto de estado o duplicado"
+          },
+          "422": {
+            "description": "Datos inválidos"
+          },
+          "419": {
+            "description": "CSRF o sesión inválidos"
+          },
+          "429": {
+            "description": "Límite de solicitudes"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/admin/products/{id}/app": {
+      "post": {
+        "tags": [
+          "Productos"
+        ],
+        "summary": "Configurar como app: prueba, claves cortas y días sin Internet",
+        "security": [
+          {
+            "OwnerSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operación correcta",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "customers": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "products": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "plans": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "active_licenses": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "active_installations": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "pending_sales": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "payments_by_currency": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "currency": {
+                            "type": "string"
+                          },
+                          "total_minor": {
+                            "oneOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9]+$"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No autenticado"
+          },
+          "403": {
+            "description": "No autorizado"
+          },
+          "404": {
+            "description": "No encontrado"
+          },
+          "409": {
+            "description": "Conflicto de estado o duplicado"
+          },
+          "422": {
+            "description": "Datos inválidos"
+          },
+          "419": {
+            "description": "CSRF o sesión inválidos"
+          },
+          "429": {
+            "description": "Límite de solicitudes"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "prefix",
+                  "trial_days",
+                  "offline_days",
+                  "devices"
+                ],
+                "properties": {
+                  "prefix": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3,8}$"
+                  },
+                  "trial_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 90
+                  },
+                  "offline_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 60
+                  },
+                  "devices": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     }
   }

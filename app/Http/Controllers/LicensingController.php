@@ -14,13 +14,15 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 class LicensingController extends Controller
 {
+    /** Seconds without renewing after which a runtime is considered gone. */
+    public const SILENCE=120;
     public function __construct(private LeaseSigner $signer) {}
     private function allowed($license, string $product, string $deployment): void
     {
         abort_unless($license && $license->product_code===$product && $license->deployment===$deployment,403,'Licencia no autorizada.');
         abort_unless($license->status==='active' && $license->customer_status==='active' && $license->product_status==='active' && now()->gte(\Carbon\CarbonImmutable::parse($license->starts_at)) && (!$license->expires_at || now()->lt(\Carbon\CarbonImmutable::parse($license->expires_at))),403,'Licencia no autorizada.');
     }
-    private function lease($license,$installation,?string $runtime=null,?string $runtimeKey=null): array
+    public function lease($license,$installation,?string $runtime=null,?string $runtimeKey=null): array
     {
         $now=time(); $exp=$now+config('runia.lease_seconds');
         if ($license->expires_at) $exp=min($exp,strtotime($license->expires_at));
@@ -54,6 +56,16 @@ class LicensingController extends Controller
             DB::table('catalog.products')->where('id',$license->product_id)->lockForUpdate()->first();
             $license=DB::table('licensing.license_summary')->where('id',$row->id)->first(); $this->allowed($license,$data['product'],$data['deployment']);
             DistributionProof::validateLocal($license,$data['distribution_id']??null);
+            // The answer to a first activation may be lost. The same installation, proved with its private key, gets a new credential.
+            $mine=DB::table('licensing.installations')->where('license_id',$row->id)->where('client_id',$data['client_id'])->where('public_key',$data['public_key'])->where('status','active')->first();
+            if ($mine) {
+                DB::table('licensing.activation_nonces')->insert(['license_id'=>$row->id,'nonce'=>strtolower($data['nonce']),'expires_at'=>now()->addMinutes(3)]);
+                $credential='runia_ins_'.bin2hex(random_bytes(32));
+                DB::table('licensing.installations')->where('id',$mine->id)->update(['credential_hash'=>hash('sha256',$credential),'last_seen_at'=>now()]);
+                Audit::record('installation.credential_renewed',$mine->id,['license_id'=>$row->id]);
+                return response()->json(['license_id'=>$row->id,'installation_id'=>$mine->id,'installation_credential'=>$credential,...$this->lease($license,$mine)],201)->header('Cache-Control','no-store');
+            }
+            abort_if($ticket && $ticket->used_at,409,'Autorización Cloud ya utilizada.');
             if ((clone $active)->where('i.client_id',$data['client_id'])->exists()) { $rejectedLicense=$row->id; abort(409,'Instalación existente. Solicita una revocación si perdiste la credencial.'); }
             if ($active->count()>=$license->max_installations) { $rejectedLicense=$row->id; abort(409,'Límite de instalaciones alcanzado.'); }
             DB::table('licensing.activation_nonces')->insert(['license_id'=>$row->id,'nonce'=>strtolower($data['nonce']),'expires_at'=>now()->addMinutes(3)]);
@@ -73,20 +85,27 @@ class LicensingController extends Controller
     }
     public function validateLease(Request $request)
     {
-        $d=$request->validate(InstallationAccess::rules()+['hardware_digest'=>['required','string','regex:/^[a-f0-9]{64}$/D']]); $conflict=null; $hardwareMismatch=false;
-        try { return DB::transaction(function () use ($d,$request,&$conflict,&$hardwareMismatch) {
+        $d=$request->validate(InstallationAccess::rules()+['hardware_digest'=>['required','string','regex:/^[a-f0-9]{64}$/D']]); $conflict=null; $hardwareMismatch=false; $contested=null;
+        try { return DB::transaction(function () use ($d,$request,&$conflict,&$hardwareMismatch,&$contested) {
+            $copied=null;
             [$i,$l]=InstallationAccess::authorize($d,$request->bearerToken(),DeviceProof::runtime($d));
             $runtime=strtolower($d['runtime_id']);
             if ($i->hardware_digest && !hash_equals($i->hardware_digest,$d['hardware_digest'])) { $conflict=$l->id; $hardwareMismatch=true; abort(409,'Identidad de equipo diferente. Solicita una transferencia autorizada.'); }
             $r=DB::table('licensing.installation_runtime')->where('installation_id',$i->id)->first();
-            if ($r && ($r->runtime_id!==$runtime || $r->public_key!==$d['runtime_public_key']) && \Carbon\CarbonImmutable::parse($r->expires_at)->isFuture()) { $conflict=$l->id; abort(409,'Otra instancia de esta instalación mantiene una autorización vigente.'); }
-            if ($r && ($r->runtime_id!==$runtime || $r->public_key!==$d['runtime_public_key'])) AccessSeats::close(['installation_id'=>$i->id],'runtime_replaced');
+            // A live server renews every minute. After two silent minutes it was a restart: the same machine takes its place back.
+            $other=$r && ($r->runtime_id!==$runtime || $r->public_key!==$d['runtime_public_key']);
+            if ($other && \Carbon\CarbonImmutable::parse($r->expires_at)->isFuture() && \Carbon\CarbonImmutable::parse($r->last_seen_at)->gt(now()->subSeconds(self::SILENCE))) { $contested=$i->id; abort(409,'Otra instancia de esta instalación mantiene una autorización vigente.'); }
+            // Both are alive: somebody asked for this place and its owner is still here. That is a copy, not a restart.
+            if ($r && !$other && $r->contested_at) $copied=$l->id;
+            if ($other) AccessSeats::close(['installation_id'=>$i->id],'runtime_replaced');
             $i->hardware_digest=$d['hardware_digest'];
             $lease=$this->lease($l,$i,$runtime,$d['runtime_public_key']);
-            DB::table('licensing.installation_runtime')->updateOrInsert(['installation_id'=>$i->id],['runtime_id'=>$runtime,'public_key'=>$d['runtime_public_key'],'expires_at'=>$lease['expires_at'],'last_seen_at'=>now()]);
+            DB::table('licensing.installation_runtime')->updateOrInsert(['installation_id'=>$i->id],['runtime_id'=>$runtime,'public_key'=>$d['runtime_public_key'],'expires_at'=>$lease['expires_at'],'last_seen_at'=>now(),'contested_at'=>null]);
+            if ($copied) app(\App\Services\NotificationCenter::class)->runtimeConflict($copied);
             DB::table('licensing.installations')->where('id',$i->id)->update(['last_seen_at'=>now(),'hardware_digest'=>$i->hardware_digest]);
             return response()->json($lease)->header('Cache-Control','no-store');
         }); } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            if ($contested) DB::table('licensing.installation_runtime')->where('installation_id',$contested)->update(['contested_at'=>now()]);
             if ($conflict) { try { app(\App\Services\NotificationCenter::class)->runtimeConflict($conflict,$hardwareMismatch); } catch (\Throwable $failure) { report($failure); } }
             throw $e;
         }

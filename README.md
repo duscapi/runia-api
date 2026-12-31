@@ -165,6 +165,7 @@ Usa un directorio limpio: **nunca copies un proyecto encima de otro**. Conserva 
 ## 9. Documentación
 
 - [Apps de celular](docs/INTEGRACION-APPS.md) (prueba automática, claves cortas y uso sin Internet; SDK `runia` para Dart)
+- [Cuentas gratis y contratación desde el producto](docs/CUENTAS-GRATIS.md)
 - [Integración de productos](docs/INTEGRACION.md) (protocolo 2.1; el SDK compatible es 1.0.0-rc.5 o superior)
 - [Arquitectura](docs/ARQUITECTURA.md), [Seguridad](docs/SEGURIDAD.md), [Producción](docs/PRODUCCION.md), [Pruebas](docs/PRUEBAS.md), [Ventas](docs/VENTAS.md), [Angular](docs/AUTH_ANGULAR.md)
 - [Reconstrucción de esta copia](docs/RECONSTRUCCION.md)

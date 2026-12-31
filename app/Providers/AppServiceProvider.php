@@ -33,6 +33,8 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('runia-activate', fn (Request $r) => $ip($r, 'activate', 10));
         // Short keys: few guesses per address, on top of their 59 bits.
         RateLimiter::for('runia-app-start', fn (Request $r) => $ip($r, 'app-start', 10));
+        // Each request asks the accounts service, and whole markets share one IP.
+        RateLimiter::for('runia-app-account', fn (Request $r) => $ip($r, 'app-account', 40));
         RateLimiter::for('runia-app-check', fn (Request $r) => $ip($r, 'app-check', 120));
         // Free accounts opened from the product; config runia.signup_daily limits the total.
         RateLimiter::for('runia-signup', fn (Request $r) => [$ip($r, 'signup', 5), Limit::perDay(20)->by('signup-day:ip:'.$r->ip())]);

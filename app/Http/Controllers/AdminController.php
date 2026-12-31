@@ -276,6 +276,7 @@ class AdminController extends Controller
             $row=DB::table('licensing.licenses')->where('id',$id)->lockForUpdate()->first(); abort_unless($row,404); abort_if($row->status==='revoked',409,'Licencia revocada.');
             $key=\App\Services\ActivationKey::forVersion($row->plan_version_id);
             DB::table('licensing.licenses')->where('id',$id)->update(['key_hash'=>hash('sha256',$key),'key_hint'=>substr($key,-8),'activation_key_encrypted'=>Crypt::encryptString($key),'updated_at'=>now()]);
+            DB::table('licensing.app_marks')->where('kind','account')->where('license_id',$id)->delete(); // Joined with the old key.
             \App\Services\CloudTickets::revokePending($id);
             DB::table('distribution.downloads')->where('license_id',$id)->whereNull('used_at')->whereNull('revoked_at')->update(['revoked_at'=>now()]);
             Audit::record('license.key_rotated',$id,[],$request->user()->id); return response()->json(['activation_key'=>$key])->header('Cache-Control','no-store');

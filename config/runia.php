@@ -18,10 +18,12 @@ return [
     // No scheduler: periodic work runs with real requests so an idle host can sleep.
     'on_demand' => $flag('RUNIA_ON_DEMAND'),
     'docs_enabled' => $flag('RUNIA_DOCS_ENABLED'),
-    // Also opened per product in the panel. Products whose uploaded apps anyone can download, by code: "cajazo". Empty: none.
+    // Also opened per product in the panel. Products whose uploaded apps anyone can download, by code: "cajita". Empty: none.
     'public_downloads' => $list('RUNIA_PUBLIC_DOWNLOADS'),
     // Free accounts that customers can open from a product in 24 hours, all products together.
     'signup_daily' => max(0, (int) env('RUNIA_SIGNUP_DAILY', 50)),
+    // Accounts of the app (Supabase Auth). Both values are public; without them plans work only with keys.
+    'accounts' => ['url' => trim((string) env('RUNIA_ACCOUNTS_URL', '')), 'key' => trim((string) env('RUNIA_ACCOUNTS_KEY', ''))],
     'backup_dir' => env('RUNIA_BACKUP_DIR', ''),
     'backup_recipients' => env('RUNIA_BACKUP_RECIPIENTS', ''),
 ];

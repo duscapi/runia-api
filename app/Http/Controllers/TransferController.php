@@ -24,6 +24,7 @@ final class TransferController extends Controller {
             if($l->deployment==='local'){
                 $key=\App\Services\ActivationKey::forVersion($row->plan_version_id);
                 DB::table('licensing.licenses')->where('id',$l->id)->update(['key_hash'=>hash('sha256',$key),'key_hint'=>substr($key,-8),'activation_key_encrypted'=>Crypt::encryptString($key),'updated_at'=>now()]);
+                DB::table('licensing.app_marks')->where('kind','account')->where('license_id',$l->id)->delete(); // Joined with the old key.
                 $result['activation_key']=$key;
             }
             Audit::record('installation.transferred',$id,['license_id'=>$l->id,'reason'=>$d['reason'],'slot_available_at'=>$available],$r->user()->id);

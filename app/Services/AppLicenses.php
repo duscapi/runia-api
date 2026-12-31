@@ -8,6 +8,8 @@ use Illuminate\Support\Str;
 final class AppLicenses
 {
     public const WINDOW = 300;
+    /** Phones that an account can replace by itself in 30 days. */
+    public const REPLACEMENTS = 4;
     public function __construct(private LeaseSigner $signer, private LicenseIssuer $issuer) {}
 
     public static function message(string $path, array $d, string $subject): string
@@ -108,7 +110,8 @@ final class AppLicenses
         return $last !== null && $last !== 'installation.activated';
     }
 
-    public function activate(array $d): array
+    /** @param ?string $account the proved email of whoever types the key: from now on it is enough. */
+    public function activate(array $d, ?string $account = null): array
     {
         $app = $this->settings($d['product']);
         $key = ActivationKey::normalize($d['key'], $app->key_prefix);
@@ -118,7 +121,77 @@ final class AppLicenses
         $status = $this->status($license);
         if ($status !== 'active') throw new AppRejected($status, $status === 'expired' ? 'Esta clave ya venció.' : 'Esta clave está desactivada.', 403);
         $this->remember($app->product_id, $license->id, $this->marks($app, $d));
-        return $this->attach($app, $license, $d);
+        $lease = $this->attach($app, $license, $d);
+        if ($account !== null) $this->link($app, $license->id, $account);
+        return $lease;
+    }
+
+    private function accountMark(object $app, string $email): string { return hash_hmac('sha256', "account\0".$email, $app->marks_key); }
+    /** One account per licence: the last key typed decides. */
+    private function link(object $app, string $license, string $email): void
+    {
+        $hash = $this->accountMark($app, $email);
+        DB::table('licensing.app_marks')->where('product_id', $app->product_id)->where('kind', 'account')->where('license_id', $license)->where('hash', '<>', $hash)->delete();
+        $this->remember($app->product_id, $license, ['account' => $hash]);
+    }
+
+    /**
+     * The paid licence of a proved email, or null. `replace`: phone that gives up its place.
+     * `asked`: the person pressed the button, it is not the daily check.
+     */
+    public function account(array $d, string $email): ?array
+    {
+        $app = $this->settings($d['product']);
+        $mark = $this->accountMark($app, $email);
+        $client = strtolower($d['client_id']);
+        $current = DB::table('licensing.installations as i')->join('licensing.license_summary as l', 'l.id', '=', 'i.license_id')->join('core.customers as c', 'c.id', '=', 'l.customer_id')
+            ->where('l.product_id', $app->product_id)->where('i.status', 'active')->where('i.client_id', $client)->where('i.public_key', $d['public_key'])->where('i.hardware_digest', $d['device'])
+            ->select('l.id', 'l.customer_id', 'l.billing_cycle', 'c.email')->first();
+        // Who began as a guest had no email: with it the owner finds them in the panel.
+        if ($current && $current->billing_cycle === 'trial' && !trim((string) $current->email))
+            DB::table('core.customers')->where('id', $current->customer_id)->update(['email' => $email, 'updated_at' => now()]);
+        $linked = DB::table('licensing.app_marks')->where('product_id', $app->product_id)->where('kind', 'account')->where('hash', $mark)->value('license_id');
+
+        if ($current && $current->billing_cycle !== 'trial' && $this->status($license = $this->license($current->id)) === 'active') {
+            // This phone already has its plan. An employee's account neither changes it nor keeps it.
+            $owner = strtolower(trim((string) $current->email));
+            $taken = DB::table('licensing.app_marks')->where('product_id', $app->product_id)->where('kind', 'account')->where('license_id', $license->id)->exists();
+            if (!$taken && !$linked && ($owner === '' || $owner === $email)) { $this->link($app, $license->id, $email); $linked = $license->id; }
+            DB::table('licensing.installations')->where('license_id', $license->id)->where('client_id', $client)->where('status', 'active')->update(['last_seen_at' => now()]);
+            return $this->attach($app, $license, $d) + ['linked' => $linked === $license->id || $owner === $email];
+        }
+
+        $mine = DB::table('licensing.license_summary as l')->join('core.customers as c', 'c.id', '=', 'l.customer_id')
+            ->where('l.product_id', $app->product_id)->where('l.billing_cycle', '<>', 'trial')
+            ->where(fn ($q) => $q->whereRaw('lower(c.email) = ?', [$email])->when($linked, fn ($w) => $w->orWhere('l.id', $linked)))
+            ->orderByRaw('l.expires_at DESC NULLS FIRST')->orderByDesc('l.created_at')->select('l.*')->get();
+        $found = $mine->first(fn ($l) => $this->status($l) === 'active');
+        if (!$found) {
+            if ($mine->contains(fn ($l) => $this->status($l) === 'expired')) throw new AppRejected('expired', 'El plan de tu cuenta venció. Renuévalo para seguir sin límites.', 403);
+            if ($mine->isNotEmpty()) throw new AppRejected('suspended', 'El plan de tu cuenta está desactivado. Escríbenos.', 403);
+            return null;
+        }
+        $license = $this->license($found->id);
+        $asked = (bool) ($d['asked'] ?? false);
+        // A phone that was taken out does not come back by itself, but its owner can bring it back.
+        if (!$asked && $this->withdrawn($license->id, $d['device'])) throw new AppRejected('installation', 'Este equipo fue retirado de tu plan.', 403);
+        $active = DB::table('licensing.installations')->where('license_id', $license->id)->where('status', 'active');
+        $mineHere = (clone $active)->where('hardware_digest', $d['device'])->exists();
+        if (!$mineHere && (clone $active)->count() >= $license->max_installations) {
+            $replace = strtolower($d['replace'] ?? '');
+            $devices = fn () => ['devices' => (clone $active)->orderByDesc('last_seen_at')->get(['id', 'label', 'last_seen_at'])
+                ->map(fn ($i) => ['id' => $i->id, 'label' => $i->label ?: 'Equipo sin nombre', 'last_seen' => $i->last_seen_at ? CarbonImmutable::parse($i->last_seen_at)->getTimestamp() : null])->all()];
+            if ($replace === '' || !(clone $active)->where('id', $replace)->exists())
+                throw new AppRejected('seats', $license->max_installations === 1 ? 'Tu plan ya se usa en otro equipo.' : "Tu plan ya se usa en {$license->max_installations} equipos.", 409, $devices());
+            // Changing phones is normal; passing one plan around several shops is not.
+            $recent = DB::table('security.audit_logs')->where('action', 'account.device_replaced')->where('target_id', $license->id)->where('created_at', '>', now()->subDays(30))->count();
+            if ($recent >= self::REPLACEMENTS) throw new AppRejected('changes', 'Cambiaste de equipo muchas veces este mes. Escríbenos y te ayudamos.', 409);
+            DB::table('licensing.installations')->where('id', $replace)->update(['status' => 'revoked']);
+            Audit::record('installation.revoked', $replace, ['license_id' => $license->id, 'by' => 'account']);
+            Audit::record('account.device_replaced', $license->id, ['installation_id' => $replace]);
+        }
+        $this->remember($app->product_id, $license->id, $this->marks($app, ['device' => $d['device'], 'business' => $d['business'] ?? '']));
+        return $this->attach($app, $license, $d) + ['linked' => true];
     }
 
     public function check(array $d): array

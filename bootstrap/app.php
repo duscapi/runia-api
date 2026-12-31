@@ -27,7 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectGuestsTo(fn () => null);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['password', 'code', 'activation_key', 'signature']);
+        $exceptions->dontFlash(['password', 'code', 'activation_key', 'signature', 'session']);
         // SQL text and bindings may contain hashes, keys or customer data.
         $exceptions->report(function (QueryException $e): void {
             Log::error('Database operation failed', ['sqlstate' => (string) $e->getCode()]);

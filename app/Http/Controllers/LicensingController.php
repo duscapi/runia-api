@@ -22,9 +22,9 @@ class LicensingController extends Controller
         abort_unless($license && $license->product_code===$product && $license->deployment===$deployment,403,'Licencia no autorizada.');
         abort_unless($license->status==='active' && $license->customer_status==='active' && $license->product_status==='active' && now()->gte(\Carbon\CarbonImmutable::parse($license->starts_at)) && (!$license->expires_at || now()->lt(\Carbon\CarbonImmutable::parse($license->expires_at))),403,'Licencia no autorizada.');
     }
-    public function lease($license,$installation,?string $runtime=null,?string $runtimeKey=null): array
+    public function lease($license,$installation,?string $runtime=null,?string $runtimeKey=null,?int $seconds=null): array
     {
-        $now=time(); $exp=$now+config('runia.lease_seconds');
+        $now=time(); $exp=$now+($seconds??config('runia.lease_seconds'));
         if ($license->expires_at) $exp=min($exp,strtotime($license->expires_at));
         abort_if($exp<=$now,403,'Licencia vencida.');
         $claims=['iss'=>'runia-control','aud'=>$license->product_code,'sub'=>$license->id,'jti'=>(string)Str::uuid(),'iat'=>$now,'nbf'=>$now,'exp'=>$exp,'installation_id'=>$installation->id,'client_id'=>$installation->client_id,'installation_public_key'=>$installation->public_key,'deployment'=>$license->deployment,'plan'=>$license->plan_code,'plan_version'=>(int)$license->version,'status'=>'active','purpose'=>$runtime?'runtime':'activation','runtime_id'=>$runtime,'runtime_public_key'=>$runtimeKey,'hardware_digest'=>$installation->hardware_digest??null,'distribution_id'=>$installation->distribution_id??null,'max_devices'=>(int)$license->max_devices,'max_sessions'=>(int)$license->max_sessions,'max_sessions_per_user'=>(int)$license->max_sessions_per_user,'max_installations'=>(int)$license->max_installations,'entitlements'=>json_decode($license->entitlements)];
@@ -85,24 +85,31 @@ class LicensingController extends Controller
     }
     public function validateLease(Request $request)
     {
-        $d=$request->validate(InstallationAccess::rules()+['hardware_digest'=>['required','string','regex:/^[a-f0-9]{64}$/D']]); $conflict=null; $hardwareMismatch=false; $contested=null;
+        $d=$request->validate(InstallationAccess::rules()+['hardware_digest'=>['required','string','regex:/^[a-f0-9]{64}$/D'],'max_lease_seconds'=>'sometimes|integer|min:60|max:31536000']); $conflict=null; $hardwareMismatch=false; $contested=null;
         try { return DB::transaction(function () use ($d,$request,&$conflict,&$hardwareMismatch,&$contested) {
             $copied=null;
             [$i,$l]=InstallationAccess::authorize($d,$request->bearerToken(),DeviceProof::runtime($d));
             $runtime=strtolower($d['runtime_id']);
+            // Only programs that declare it accept a lease of days; the others keep the short one.
+            $daily=($d['max_lease_seconds']??0)>=172800; $seconds=$daily?min((int)$d['max_lease_seconds'],config('runia.offline_days')*86400):null;
             if ($i->hardware_digest && !hash_equals($i->hardware_digest,$d['hardware_digest'])) { $conflict=$l->id; $hardwareMismatch=true; abort(409,'Identidad de equipo diferente. Solicita una transferencia autorizada.'); }
             $r=DB::table('licensing.installation_runtime')->where('installation_id',$i->id)->first();
             // A live server renews every minute. After two silent minutes it was a restart: the same machine takes its place back.
             $other=$r && ($r->runtime_id!==$runtime || $r->public_key!==$d['runtime_public_key']);
             if ($other && \Carbon\CarbonImmutable::parse($r->expires_at)->isFuture() && \Carbon\CarbonImmutable::parse($r->last_seen_at)->gt(now()->subSeconds(self::SILENCE))) { $contested=$i->id; abort(409,'Otra instancia de esta instalación mantiene una autorización vigente.'); }
+            // With daily leases silence proves nothing. A restart never brings back an old identity, so two servers were running at once.
+            // The first time the replaced one recovers its place and the owner is told: it may have been a maintenance command. Alternating again is a copy.
+            $returns=$other && $daily && $r->replaced_id===$runtime;
+            if ($returns && $r->returned_at && \Carbon\CarbonImmutable::parse($r->returned_at)->gt(now()->subDays(config('runia.offline_days')))) { $conflict=$l->id; abort(409,'Otra instancia de esta instalación mantiene una autorización vigente.'); }
+            if ($returns) $copied=$l->id;
             // Both are alive: somebody asked for this place and its owner is still here. That is a copy, not a restart.
             if ($r && !$other && $r->contested_at) $copied=$l->id;
             if ($other) AccessSeats::close(['installation_id'=>$i->id],'runtime_replaced');
             $i->hardware_digest=$d['hardware_digest'];
-            $lease=$this->lease($l,$i,$runtime,$d['runtime_public_key']);
-            DB::table('licensing.installation_runtime')->updateOrInsert(['installation_id'=>$i->id],['runtime_id'=>$runtime,'public_key'=>$d['runtime_public_key'],'expires_at'=>$lease['expires_at'],'last_seen_at'=>now(),'contested_at'=>null]);
+            $lease=$this->lease($l,$i,$runtime,$d['runtime_public_key'],$seconds);
+            DB::table('licensing.installation_runtime')->updateOrInsert(['installation_id'=>$i->id],['runtime_id'=>$runtime,'public_key'=>$d['runtime_public_key'],'expires_at'=>$lease['expires_at'],'last_seen_at'=>now(),'contested_at'=>null,'replaced_id'=>$other?$r->runtime_id:$r?->replaced_id,'returned_at'=>$returns?now():$r?->returned_at]);
             if ($copied) app(\App\Services\NotificationCenter::class)->runtimeConflict($copied);
-            DB::table('licensing.installations')->where('id',$i->id)->update(['last_seen_at'=>now(),'hardware_digest'=>$i->hardware_digest]);
+            DB::table('licensing.installations')->where('id',$i->id)->update(['last_seen_at'=>now(),'hardware_digest'=>$i->hardware_digest,'checks_daily'=>$daily]);
             return response()->json($lease)->header('Cache-Control','no-store');
         }); } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
             if ($contested) DB::table('licensing.installation_runtime')->where('installation_id',$contested)->update(['contested_at'=>now()]);

@@ -16,7 +16,8 @@ final class TransferController extends Controller {
             $l=DB::table('licensing.license_summary')->where('id',$row->id)->first();
             abort_unless($i->status==='active'&&$l->status==='active'&&$l->customer_status==='active'&&$l->product_status==='active'&&now()->gte(\Carbon\CarbonImmutable::parse($l->starts_at))&&(!$l->expires_at||now()->lt(\Carbon\CarbonImmutable::parse($l->expires_at))),409,'Instalación o licencia no disponible.');
             $runtime=DB::table('licensing.installation_runtime')->where('installation_id',$id)->first();
-            $available=$runtime&&now()->lt(\Carbon\CarbonImmutable::parse($runtime->expires_at))?$runtime->expires_at:now()->toISOString();
+            $free=$runtime?\Carbon\CarbonImmutable::parse($runtime->expires_at)->min(\Carbon\CarbonImmutable::parse($runtime->last_seen_at)->addMinutes(15)):null;
+            $available=$free&&$free->isFuture()?$free->toISOString():now()->toISOString();
             DB::table('licensing.installations')->where('id',$id)->update(['status'=>'revoked']);AccessSeats::revoke(['installation_id'=>$id]);
             CloudTickets::revokePending($l->id);
             DB::table('distribution.downloads')->where('license_id',$l->id)->whereNull('used_at')->whereNull('revoked_at')->update(['revoked_at'=>now()]);

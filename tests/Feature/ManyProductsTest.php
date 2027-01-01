@@ -126,6 +126,34 @@ class ManyProductsTest extends TestCase
         $validate($before)->assertConflict(); $validate($after)->assertOk();
         $this->assertDatabaseHas('security.audit_logs',['action'=>'installation.runtime_conflict']);
     }
+    public function test_programs_that_ask_once_a_day_get_days_without_opening_the_door_to_copies(): void
+    {
+        $product=$this->admin('products',['code'=>'taller','name'=>'Taller']); [,$version]=$this->plan($product,'unico',5000,'once');
+        $issued=$this->postJson('/api/v1/admin/licenses',['customer_id'=>$this->admin('customers',['name'=>'Ana']),'plan_version_id'=>$version]); $key=$issued->json('activation_key');
+        $activate=function(string $key) { $pair=$this->pair(); $client=(string)Str::uuid(); $t=time(); $n=(string)Str::uuid();
+            $r=$this->postJson('/api/v1/licensing/activate',['activation_key'=>$key,'product'=>'taller','deployment'=>'local','client_id'=>$client,'public_key'=>$pair[0],'timestamp'=>$t,'nonce'=>$n,'signature'=>$this->sign($pair,InstallationProof::activationMessage($key,'taller','local',$client,$pair[0],$t,$n))]); return [$r,$pair,$client]; };
+        [$r,$pair,$client]=$activate($key); $a=$r->assertCreated()->json();
+        $validate=function(array $runtime,array $extra=['max_lease_seconds'=>691200]) use ($a,$pair,$client) {
+            $d=['product'=>'taller','deployment'=>'local','client_id'=>$client,'installation_id'=>$a['installation_id'],'runtime_id'=>$runtime[2],'runtime_public_key'=>$runtime[0],'hardware_digest'=>str_repeat('a',64),'timestamp'=>time(),'nonce'=>(string)Str::uuid()]; $m=DeviceProof::runtime($d);
+            return $this->withToken($a['installation_credential'])->postJson('/api/v1/licensing/validate',$d+$extra+['signature'=>$this->sign($pair,$m),'runtime_signature'=>$this->sign($runtime,$m)]); };
+        $life=function($r) { $c=json_decode(base64_decode(strtr(explode('.',$r->assertOk()->json('lease'))[1],'-_','+/')),true); return $c['exp']-$c['iat']; };
+        $one=[...$this->pair(),(string)Str::uuid()]; $two=[...$this->pair(),(string)Str::uuid()]; $three=[...$this->pair(),(string)Str::uuid()];
+        // Programs already installed do not understand long leases: they must go on receiving the short one.
+        $this->assertSame(300,$life($validate($one,[]))); $this->assertSame(300,$life($validate($one,['max_lease_seconds'=>900]))); $this->assertSame(604800,$life($validate($one)));
+        $seen=fn(string $ago)=>DB::transaction(function() use ($ago) { DB::table('licensing.installation_runtime')->update(['last_seen_at'=>DB::raw("now() - interval '$ago'")]); DB::table('licensing.installations')->update(['last_seen_at'=>DB::raw("now() - interval '$ago'")]); });
+        $offline=fn()=>$this->getJson('/api/v1/admin/alerts')->assertOk()->json('counts.offline');
+        // Quiet since yesterday is normal; four days is not.
+        $seen('26 hours'); $this->assertSame(0,$offline()); $this->getJson('/api/v1/admin/installations?connectivity=recent')->assertJsonPath('total',1);
+        $seen('4 days'); $this->assertSame(1,$offline());
+        // A restart takes its place at once. If the replaced one comes back, both were running: the owner is told and the first one keeps its place.
+        $validate($two)->assertOk(); $this->assertDatabaseMissing('security.audit_logs',['action'=>'installation.runtime_conflict']);
+        $seen('26 hours'); $validate($one)->assertOk(); $this->assertDatabaseHas('security.audit_logs',['action'=>'installation.runtime_conflict']);
+        $seen('26 hours'); $validate($two)->assertConflict(); $validate($one)->assertOk(); $seen('1 hour'); $validate($three)->assertOk();
+        // Moving to another computer does not wait for the days of the last lease.
+        $seen('1 hour'); $moved=$this->postJson("/api/v1/admin/installations/{$a['installation_id']}/transfer",['password'=>'test-password-12345','reason'=>'PC nueva'])->assertOk()->json();
+        $this->assertLessThanOrEqual(now()->addSecond()->timestamp,strtotime($moved['slot_available_at']));
+        $activate($moved['activation_key'])[0]->assertCreated(); $validate($three)->assertForbidden();
+    }
     public function test_messages_are_in_spanish_and_bad_input_is_not_a_server_error(): void
     {
         $this->postJson('/api/v1/admin/customers',['email'=>'x'])->assertUnprocessable()->assertJsonPath('errors.name.0','Falta el dato nombre.')->assertJsonPath('errors.email.0','El correo no es válido.');

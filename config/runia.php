@@ -7,8 +7,10 @@ $flag = fn (string $name): bool => filter_var(env($name, false), FILTER_VALIDATE
 return [
     // Private Ed25519 key that signs every authorisation. Created by runia:keys. Never distribute it.
     'signing_key_path' => env('RUNIA_SIGNING_KEY_PATH', storage_path('app/private/runia-signing.key')),
-    // Runtime lease; the verifiers reject anything longer than 900 s.
+    // Runtime lease of programs that validate every minute; their verifiers reject anything longer than 900 s.
     'lease_seconds' => max(120, min(900, (int) env('RUNIA_LEASE_SECONDS', 300))),
+    // Programs with SDK rc.8 or later ask once a day and may keep working without Internet for these days (2 to 7).
+    'offline_days' => max(2, min(7, (int) env('RUNIA_OFFLINE_DAYS', 7))),
     'owner_session_seconds' => 28800,
     // Behind a proxy such as Railway every request comes from it: without this all customers would share one rate limit.
     'trust_proxy' => $flag('RUNIA_TRUST_PROXY'),

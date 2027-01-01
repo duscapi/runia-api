@@ -127,6 +127,9 @@ FILESYSTEM_DISK=local
 
 # Runia
 RUNIA_LEASE_SECONDS=300
+RUNIA_OFFLINE_DAYS=7
+RUNIA_ACCOUNTS_URL=       # Supabase: entrar al plan con la cuenta
+RUNIA_ACCOUNTS_KEY=       # clave pública anon, nunca la service_role
 RUNIA_DOCS_ENABLED=false
 RUNIA_TRUST_PROXY=true
 RUNIA_SIGNING_KEY=        # secreta: contenido de runia-signing.key

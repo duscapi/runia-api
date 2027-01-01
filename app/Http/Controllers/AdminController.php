@@ -21,7 +21,7 @@ class AdminController extends Controller
         'plans'=>['table'=>'catalog.plans','create'=>['product_id'=>'required|uuid','code'=>'required|regex:/^[a-z][a-z0-9_-]*$/|max:60','name'=>'required|string|max:150','deployment'=>'required|in:local,cloud','status'=>'sometimes|in:active,archived','self_service'=>'sometimes|boolean'],'update'=>['name'=>'sometimes|required|string|max:150','status'=>'sometimes|in:active,archived','self_service'=>'sometimes|boolean'],'select'=>['id','product_id','code','name','deployment','self_service','status','created_at','updated_at']],
         'plan-versions'=>['table'=>'catalog.plan_versions','create'=>[],'update'=>[],'select'=>['id','plan_id','version','price_minor','currency','billing_cycle','max_installations','entitlements','created_at','max_devices','max_sessions','max_sessions_per_user']],
         'licenses'=>['table'=>'licensing.license_summary','create'=>[],'update'=>[],'select'=>['id','customer_id','plan_version_id','key_hint','status','starts_at','expires_at','created_at','updated_at','product_id','deployment','plan_code','version','billing_cycle','price_minor','currency','max_installations','entitlements','product_code','product_status','customer_status','active_installations','max_devices','max_sessions','max_sessions_per_user']],
-        'installations'=>['table'=>'licensing.installations','create'=>[],'update'=>[],'select'=>['id','license_id','client_id','label','status','last_seen_at','created_at','hardware_digest','distribution_id']],
+        'installations'=>['table'=>'licensing.installations','create'=>[],'update'=>[],'select'=>['id','license_id','client_id','label','status','last_seen_at','checks_daily','created_at','hardware_digest','distribution_id']],
         'subscriptions'=>['table'=>'billing.subscriptions','create'=>[],'update'=>[],'select'=>['id','license_id','status','next_due_at','created_at','updated_at']],
         'renewals'=>['table'=>'billing.renewals','create'=>[],'update'=>[],'select'=>['id','license_id','plan_version_id','payment_id','previous_expires_at','expires_at','price_minor','discount_minor','discount_reason','currency','created_at']],
         'payments'=>['table'=>'billing.payments','create'=>['license_id'=>'required|uuid','amount_minor'=>'required|integer|min:0|max:999999999999','currency'=>'required|regex:/^[A-Z]{3}$/','reference'=>'required|string|max:150','paid_at'=>'required|date'],'update'=>[],'select'=>['id','license_id','amount_minor','currency','reference','paid_at','created_at']],
@@ -90,8 +90,8 @@ class AdminController extends Controller
         }
         if ($resource==='installations') {
             $seen=$request->validate(['connectivity'=>'sometimes|in:stale,recent']);
-            if (($seen['connectivity']??null)==='stale') $query->where('status','active')->where(fn($q)=>$q->whereNull('last_seen_at')->orWhere('last_seen_at','<',now()->subMinutes(15)));
-            if (($seen['connectivity']??null)==='recent') $query->where('status','active')->where('last_seen_at','>=',now()->subMinutes(15));
+            if (($seen['connectivity']??null)==='stale') $query->where('status','active')->where(fn($q)=>$q->whereNull('last_seen_at')->orWhereRaw('last_seen_at < '.\App\Services\InstallationCapacity::SILENT));
+            if (($seen['connectivity']??null)==='recent') $query->where('status','active')->whereRaw('last_seen_at >= '.\App\Services\InstallationCapacity::SILENT);
         }
         $sorts = array_combine(['created_at',...self::SORTS[$resource]], ['created_at',...self::SORTS[$resource]]);
         $relatedSearch = function ($group, $pattern) use ($resource) {
@@ -158,14 +158,13 @@ class AdminController extends Controller
             return response()->json($this->clean($this->query($spec)->where('id',$id)->first()));
         });
     }
-    /** One free plan per product; its price must stay at zero because customers take it without the owner. */
+    /** One free plan per product and way of delivering it; its price must stay at zero because customers take it without the owner. */
     private function selfService(string $id,object $plan): void
     {
         if (!($plan->self_service??false) || ($plan->status??'active')!=='active') return;
         abort_if(DB::table('catalog.app_settings')->where('product_id',$plan->product_id)->exists(),409,'Las apps ya empiezan solas con su prueba gratis; no necesitan este plan.');
-        abort_unless($plan->deployment==='local',422,'La cuenta gratis solo existe para programas instalados en el equipo del cliente.');
         DB::table('catalog.products')->where('id',$plan->product_id)->lockForUpdate()->first();
-        abort_if(DB::table('catalog.plans')->where('product_id',$plan->product_id)->where('self_service',true)->where('status','active')->where('id','<>',$id)->exists(),409,'Este producto ya tiene un plan gratis. Edita ese plan.');
+        abort_if(DB::table('catalog.plans')->where('product_id',$plan->product_id)->where('deployment',$plan->deployment)->where('self_service',true)->where('status','active')->where('id','<>',$id)->exists(),409,'Este producto ya tiene un plan gratis. Edita ese plan.');
         $v=DB::table('catalog.plan_versions')->where('plan_id',$id)->orderByDesc('version')->first();
         abort_if($v && ($v->billing_cycle!=='once' || (int)$v->price_minor!==0),409,'Un plan con precio no puede ser la cuenta gratis.');
     }

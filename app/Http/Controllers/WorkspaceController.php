@@ -55,7 +55,7 @@ class WorkspaceController extends Controller
         $expiring=(clone $base)->where('expires_at','>',now())->where('expires_at','<=',now()->addDays(30));
         // Both sales and customers have a status column; qualify the filter before joining.
         $pending=DB::table('billing.sales')->where('billing.sales.status','pending');
-        $offline=DB::table('licensing.installations')->where('status','active')->where(fn($q)=>$q->whereNull('last_seen_at')->orWhere('last_seen_at','<',now()->subMinutes(15)));
+        $offline=DB::table('licensing.installations')->where('status','active')->where(fn($q)=>$q->whereNull('last_seen_at')->orWhereRaw('last_seen_at < '.\App\Services\InstallationCapacity::SILENT));
         return response()->json(['counts'=>['expired'=>(clone $expired)->count(),'expiring'=>(clone $expiring)->count(),'pending'=>(clone $pending)->count(),'offline'=>(clone $offline)->count()],
             'expired'=>$expired->select('id','product_code','plan_code','expires_at')->orderBy('expires_at')->limit(10)->get(),
             'expiring'=>$expiring->select('id','product_code','plan_code','expires_at')->orderBy('expires_at')->limit(10)->get(),

@@ -44,7 +44,7 @@ WITH current_alerts AS MATERIALIZED (
  'installations',i.id,l.customer_id,l.product_id
  FROM licensing.installations i JOIN licensing.license_summary l ON l.id=i.license_id JOIN core.customers c ON c.id=l.customer_id JOIN catalog.products p ON p.id=l.product_id
  WHERE i.status='active' AND l.status='active' AND l.customer_status='active' AND l.product_status='active' AND l.starts_at<=now() AND (l.expires_at IS NULL OR l.expires_at>now())
- AND coalesce(i.last_seen_at,i.created_at)<now()-coalesce((SELECT make_interval(days=>a.offline_days) FROM catalog.app_settings a WHERE a.product_id=l.product_id),interval '15 minutes')
+ AND coalesce(i.last_seen_at,i.created_at)<now()-coalesce((SELECT make_interval(days=>a.offline_days) FROM catalog.app_settings a WHERE a.product_id=l.product_id),CASE WHEN i.checks_daily THEN interval '3 days' ELSE interval '15 minutes' END)
  UNION ALL
  SELECT 'device_pending:'||d.id,'device_pending','high','Dispositivo pendiente de autorización',c.name||' · '||d.label,
  'licenses',l.id,l.customer_id,l.product_id

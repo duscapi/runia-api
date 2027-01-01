@@ -4,7 +4,7 @@ El cliente abre su cuenta desde el programa, usa lo básico y, cuando quiere má
 
 ## Preparar
 
-En el panel: **Productos y precios → producto → Agregar plan → Cuenta gratis**. Hay una por producto, solo para programas instalados en el equipo del cliente, sin precio ni vencimiento. Si se deja de vender, nadie más puede registrarse y quienes ya la tienen siguen igual.
+En el panel: **Productos y precios → producto → Agregar plan → Cuenta gratis**. Puede haber dos por producto: una para el programa instalado en el equipo del cliente y otra para su versión web («En la nube»), sin precio ni vencimiento. Cada una mejora solo a planes de su misma modalidad. Si se deja de vender, nadie más puede registrarse y quienes ya la tienen siguen igual.
 
 `RUNIA_SIGNUP_DAILY` (50 por defecto) limita las cuentas nuevas por día. `0` las cierra.
 

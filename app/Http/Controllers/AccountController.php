@@ -10,7 +10,7 @@ class AccountController extends Controller
     public function __construct(private LeaseSigner $signer) {}
     public function signup(Request $request,LicenseIssuer $issuer)
     {
-        $d=$request->validate(['product'=>'required|regex:/^[a-z][a-z0-9_-]*$/|max:60','deployment'=>'required|in:local','client_id'=>'required|uuid','public_key'=>'required|string|size:43','name'=>'required|string|max:150','tax_id'=>['required','string','regex:/^[A-Za-z0-9-]{8,20}$/D'],'email'=>'required|email|max:254','label'=>['nullable','string','regex:/^[A-Za-z0-9._-]{1,100}$/D'],'timestamp'=>'required|integer','nonce'=>'required|uuid','signature'=>'required|string|size:86']);
+        $d=$request->validate(['product'=>'required|regex:/^[a-z][a-z0-9_-]*$/|max:60','deployment'=>'required|in:local,cloud','client_id'=>'required|uuid','public_key'=>'required|string|size:43','name'=>'required|string|max:150','tax_id'=>['required','string','regex:/^[A-Za-z0-9-]{8,20}$/D'],'email'=>'required|email|max:254','label'=>['nullable','string','regex:/^[A-Za-z0-9._-]{1,100}$/D'],'timestamp'=>'required|integer','nonce'=>'required|uuid','signature'=>'required|string|size:86']);
         abort_unless(InstallationProof::decode($d['public_key'],SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES)!==null,422,'Clave pública inválida.');
         abort_if(abs(time()-(int)$d['timestamp'])>60,401,'Solicitud fuera de la ventana temporal.');
         abort_unless(InstallationProof::verify($d['public_key'],$d['signature'],AccountProof::signup($d)),401,'Firma de registro inválida.');

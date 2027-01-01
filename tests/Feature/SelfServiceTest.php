@@ -67,6 +67,20 @@ class SelfServiceTest extends TestCase
         $this->call2('plan-request',$a,['plan_version_id'=>$basic])->assertStatus(409);
         $this->getJson("/api/v1/admin/licenses/{$a['license_id']}/renewal-quote")->assertOk()->assertJsonPath('price_minor',12900);
     }
+    public function test_the_web_version_opens_its_own_free_account(): void
+    {
+        $web=$this->admin('plans',['product_id'=>$this->product,'code'=>'web','name'=>'Gratis web','deployment'=>'cloud','self_service'=>true]); $this->version($web,0,'once',3);
+        $this->paid(); $pro=$this->version($this->admin('plans',['product_id'=>$this->product,'code'=>'webpro','name'=>'Web Pro','deployment'=>'cloud']),9900,'monthly',9);
+        $d=['product'=>'tavo','deployment'=>'cloud','client_id'=>$this->client,'public_key'=>$this->pair[0],'name'=>'Mi Restaurante SAC','tax_id'=>'20123456789','email'=>'dueno@example.test','timestamp'=>time(),'nonce'=>(string)Str::uuid()];
+        $a=$this->postJson('/api/v1/licensing/signup',$d+['signature'=>$this->sign($this->pair,AccountProof::signup($d))])->assertCreated()->json();
+        $this->assertSame('cloud',DB::table('licensing.license_summary')->where('id',$a['license_id'])->value('deployment'));
+        // Only web plans are offered, and paying one keeps the same licence.
+        $this->call2('plans',$a,['deployment'=>'cloud'])->assertOk()->assertJsonCount(1,'plans')->assertJsonPath('plans.0.plan_version_id',$pro);
+        $this->call2('plan-request',$a,['deployment'=>'cloud','plan_version_id'=>$pro])->assertCreated();
+        $this->postJson('/api/v1/admin/sales/'.DB::table('billing.sales')->value('id').'/pay',['reference'=>'Yape'])->assertOk()->assertJsonPath('license.id',$a['license_id']);
+        // The same RUC cannot open a second account in the other version.
+        $this->signup([],$this->pair(),(string)Str::uuid())->assertStatus(409);
+    }
     public function test_owner_can_sell_a_plan_to_a_free_account(): void
     {
         $basic=$this->paid(); $a=$this->signup()->assertCreated()->json(); $customer=DB::table('core.customers')->value('id');
@@ -94,7 +108,10 @@ class SelfServiceTest extends TestCase
         $this->postJson('/api/v1/admin/plans',['product_id'=>$this->product,'code'=>'g2','name'=>'G2','deployment'=>'local','self_service'=>true])->assertStatus(409);
         $this->patchJson('/api/v1/admin/plans/'.$this->freePlan,['status'=>'archived'])->assertOk();
         $this->signup()->assertForbidden();
-        $this->postJson('/api/v1/admin/plans',['product_id'=>$this->product,'code'=>'g2','name'=>'G2','deployment'=>'cloud','self_service'=>true])->assertStatus(422);
+        $this->signup(['deployment'=>'cloud'])->assertStatus(401);
+        $web=$this->admin('plans',['product_id'=>$this->product,'code'=>'g2','name'=>'G2','deployment'=>'cloud','self_service'=>true]);
+        $this->postJson('/api/v1/admin/plans',['product_id'=>$this->product,'code'=>'g3','name'=>'G3','deployment'=>'cloud','self_service'=>true])->assertStatus(409);
+        $this->version($web,0,'once',3);
         $this->paid('caro'); $plan=DB::table('catalog.plans')->where('code','caro')->value('id');
         $this->patchJson("/api/v1/admin/plans/$plan",['self_service'=>true])->assertStatus(409);
     }
